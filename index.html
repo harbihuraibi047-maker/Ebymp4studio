@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ebymp4studio - Video Player</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+  <style>
+    body {
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .glass {
+      background: rgba(24, 24, 27, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-6">
+
+  <div class="w-full max-w-3xl glass rounded-2xl overflow-hidden shadow-2xl">
+    <!-- Header -->
+    <div class="flex items-center justify-between px-4 py-3 border-b border-white/10">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center shadow-lg">
+          <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight text-white">Ebymp4studio</h1>
+          <p class="text-[11px] tracking-widest text-zinc-400 uppercase">Video Player</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="openUrlBtn" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sky-400 text-sm font-medium transition border border-white/10" title="Buka URL">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+          </svg>
+          <span class="hidden sm:inline">Buka URL</span>
+        </button>
+
+        <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-medium cursor-pointer transition shadow-lg">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          <span class="hidden sm:inline">Pilih File</span>
+          <input id="fileInput" type="file" class="hidden" accept="video/*,.mkv,.avi,.flv,.wmv,.mov,.3gp,.ts,.m3u8,.ogg,.ogv,.webm,.mp4" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Video Container -->
+    <div id="dropZone" class="relative w-full min-h-[260px] sm:aspect-video bg-black flex items-center justify-center overflow-hidden">
+      <video id="videoPlayer" class="w-full h-full max-h-[70vh] object-contain" controls playsinline></video>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-zinc-950/90">
+        <div class="w-16 h-16 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center mb-4">
+          <svg class="w-8 h-8 text-purple-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z"/>
+          </svg>
+        </div>
+        <h2 class="text-lg font-semibold text-white mb-1">Seret & Lepas Video ke Sini</h2>
+        <p class="text-xs sm:text-sm text-zinc-400 max-w-md">
+          Mendukung MP4, WebM, MKV, MOV, AVI, FLV, 3GP, TS, WMV, OGG & streaming HLS (.m3u8)
+        </p>
+      </div>
+
+      <!-- Error / FFmpeg Convert Overlay (Responsif HP) -->
+      <div id="errorOverlay" class="hidden absolute inset-0 bg-zinc-950/95 p-4 sm:p-6 flex flex-col items-center justify-center text-center overflow-y-auto z-20">
+        <div class="w-full max-w-md bg-zinc-900/90 border border-white/10 rounded-2xl p-4 sm:p-5 shadow-xl">
+          <h3 id="errorTitle" class="text-base sm:text-lg font-bold text-white mb-2">Codec Tidak Didukung Browser</h3>
+          <p id="errorDesc" class="text-xs sm:text-sm text-zinc-300 leading-relaxed mb-4">
+            Browser tidak dapat memutar codec video ini secara langsung. Kamu bisa mencoba konversi otomatis ke MP4 (H.264) di browser.
+          </p>
+
+          <!-- Progress Bar -->
+          <div id="convertProgressWrap" class="hidden mb-4 text-left">
+            <div class="flex justify-between text-xs text-zinc-300 mb-1">
+              <span id="convertStatus">Menyiapkan FFmpeg.wasm...</span>
+              <span id="convertPercent">0%</span>
+            </div>
+            <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+              <div id="convertBar" class="h-full bg-gradient-to-r from-purple-500 to-indigo-500 w-0 transition-all"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <button id="convertBtn" class="hidden px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs sm:text-sm font-semibold transition">
+              Konversi ke MP4 (H.264)
+            </button>
+            <button id="closeErrorBtn" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs sm:text-sm font-medium transition border border-white/10">
+              Tutup
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer Info & Actions -->
+    <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-white/10">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 mb-1">
+          <span id="sourceBadge" class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+            Siap
+          </span>
+          <span id="statusText" class="text-xs text-zinc-400 truncate">Menunggu video</span>
+        </div>
+        <h3 id="videoTitle" class="text-base font-bold text-white truncate">Belum ada video dipilih</h3>
+        <p id="videoMeta" class="text-xs text-zinc-400">Pilih file lokal atau buka URL video</p>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="shareBtn" class="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-emerald-400 border border-white/10 transition" title="Salin Link Share">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+          </svg>
+        </button>
+
+        <button id="sampleBtn" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-semibold transition shadow-lg">
+          Coba Sampel
+        </button>
+
+        <label class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-sm font-medium border border-white/10 cursor-pointer transition">
+          Pilih File
+          <input id="fileInput2" type="file" class="hidden" accept="video/*,.mkv,.avi,.flv,.wmv,.mov,.3gp,.ts,.m3u8,.ogg,.ogv,.webm,.mp4" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Buka URL -->
+  <div id="urlModal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="w-full max-w-md glass rounded-2xl p-5 shadow-2xl">
+      <h3 class="text-lg font-bold text-white mb-1">Buka URL Video</h3>
+      <p class="text-xs text-zinc-400 mb-4">Masukkan tautan langsung (.mp4, .webm, .ogg, atau streaming .m3u8)</p>
+      <input id="urlInput" type="url" placeholder="https://example.com/video.mp4" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500 mb-3" />
+      <input id="titleInput" type="text" placeholder="Judul video (opsional)" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500 mb-4" />
+      <div class="flex justify-end gap-2">
+        <button id="cancelUrlBtn" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm text-zinc-300">Batal</button>
+        <button id="loadUrlBtn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-sm font-semibold text-white">Putar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl bg-zinc-800 border border-white/15 text-sm text-white shadow-xl z-50"></div>
+
+  <script>
+    const videoPlayer = document.getElementById('videoPlayer');
+    const emptyState = document.getElementById('emptyState');
+    const dropZone = document.getElementById('dropZone');
+    const errorOverlay = document.getElementById('errorOverlay');
+    const errorTitle = document.getElementById('errorTitle');
+    const errorDesc = document.getElementById('errorDesc');
+    const convertBtn = document.getElementById('convertBtn');
+    const closeErrorBtn = document.getElementById('closeErrorBtn');
+    const convertProgressWrap = document.getElementById('convertProgressWrap');
+    const convertStatus = document.getElementById('convertStatus');
+    const convertPercent = document.getElementById('convertPercent');
+    const convertBar = document.getElementById('convertBar');
+
+    const sourceBadge = document.getElementById('sourceBadge');
+    const statusText = document.getElementById('statusText');
+    const videoTitle = document.getElementById('videoTitle');
+    const videoMeta = document.getElementById('videoMeta');
+
+    const shareBtn = document.getElementById('shareBtn');
+    const sampleBtn = document.getElementById('sampleBtn');
+    const openUrlBtn = document.getElementById('openUrlBtn');
+    const urlModal = document.getElementById('urlModal');
+    const cancelUrlBtn = document.getElementById('cancelUrlBtn');
+    const loadUrlBtn = document.getElementById('loadUrlBtn');
+    const urlInput = document.getElementById('urlInput');
+    const titleInput = document.getElementById('titleInput');
+    const toast = document.getElementById('toast');
+
+    let hlsInstance = null;
+    let currentLocalFile = null;
+    let currentShareUrl = '';
+    let currentObjectUrl = null;
+    let ffmpegInstance = null;
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3000);
+    }
+
+    function formatSize(bytes) {
+      if (!bytes) return '';
+      const mb = bytes / (1024 * 1024);
+      return mb < 1 ? `${(bytes / 1024).toFixed(0)} KB` : `${mb.toFixed(1)} MB`;
+    }
+
+    function resetPlayerState() {
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = null;
+      }
+      errorOverlay.classList.add('hidden');
+      convertProgressWrap.classList.add('hidden');
+      convertBtn.classList.add('hidden');
+      emptyState.classList.add('hidden');
+    }
+
+    function showCodecError() {
+      errorOverlay.classList.remove('hidden');
+      errorTitle.textContent = 'Codec Tidak Didukung Browser';
+      if (currentLocalFile) {
+        if (window.crossOriginIsolated) {
+          errorDesc.textContent = 'Browser tidak dapat memutar codec ini secara langsung. Izin SharedArrayBuffer (COOP/COEP) aktif! Klik tombol di bawah untuk konversi ke MP4 (H.264).';
+          convertBtn.classList.remove('hidden');
+        } else {
+          errorDesc.textContent = 'Browser memblokir FFmpeg.wasm karena halaman tidak memiliki izin SharedArrayBuffer (crossOriginIsolated). Jalankan melalui server.py di Termux (http://localhost:8000) agar konversi otomatis aktif.';
+          convertBtn.classList.add('hidden');
+        }
+      } else {
+        errorDesc.textContent = 'URL video tidak dapat diputar. Pastikan tautan mendukung CORS dan format yang kompatibel.';
+        convertBtn.classList.add('hidden');
+      }
+    }
+
+    function loadLocalFile(file) {
+      if (!file) return;
+      resetPlayerState();
+      currentLocalFile = file;
+      currentShareUrl = '';
+      currentObjectUrl = URL.createObjectURL(file);
+
+      videoTitle.textContent = file.name.replace(/\.[^/.]+$/, '');
+      sourceBadge.textContent = 'FILE LOKAL';
+      statusText.textContent = 'Memuat video...';
+      videoMeta.textContent = `File Lokal • ${formatSize(file.size)}`;
+
+      videoPlayer.src = currentObjectUrl;
+      videoPlayer.load();
+      videoPlayer.play().catch(() => {});
+    }
+
+    function loadRemoteUrl(url, title = '') {
+      if (!url) return;
+      resetPlayerState();
+      currentLocalFile = null;
+      currentShareUrl = url;
+
+      const displayTitle = title || url.split('/').pop().split('?')[0] || 'Video Online';
+      videoTitle.textContent = displayTitle;
+      sourceBadge.textContent = url.includes('.m3u8') ? 'HLS STREAM' : 'URL';
+      statusText.textContent = 'Menghubungkan...';
+      videoMeta.textContent = url;
+
+      if (url.includes('.m3u8') && Hls.isSupported()) {
+        hlsInstance = new Hls();
+        hlsInstance.loadSource(url);
+        hlsInstance.attachMedia(videoPlayer);
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          statusText.textContent = 'Siap diputar';
+          videoPlayer.play().catch(() => {});
+        });
+        hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) showCodecError();
+        });
+      } else {
+        videoPlayer.src = url;
+        videoPlayer.load();
+        videoPlayer.play().catch(() => {});
+      }
+    }
+
+    videoPlayer.addEventListener('canplay', () => {
+      statusText.textContent = 'Siap diputar';
+    });
+
+    videoPlayer.addEventListener('error', () => {
+      statusText.textContent = 'Codec tidak didukung';
+      showCodecError();
+    });
+
+    closeErrorBtn.addEventListener('click', () => {
+      errorOverlay.classList.add('hidden');
+    });
+
+    // FFmpeg.wasm Convert
+    convertBtn.addEventListener('click', async () => {
+      if (!currentLocalFile) return;
+      if (!window.crossOriginIsolated) {
+        showToast('Jalankan lewat server COOP/COEP terlebih dahulu.');
+        return;
+      }
+
+      convertBtn.classList.add('hidden');
+      convertProgressWrap.classList.remove('hidden');
+      convertStatus.textContent = 'Memuat engine FFmpeg...';
+      convertBar.style.width = '10%';
+      convertPercent.textContent = '10%';
+
+      try {
+        const { createFFmpeg, fetchFile } = FFmpeg;
+        if (!ffmpegInstance) {
+          ffmpegInstance = createFFmpeg({
+            log: false,
+            progress: ({ ratio }) => {
+              const pct = Math.min(99, Math.max(0, Math.round(ratio * 100)));
+              convertBar.style.width = `${pct}\%`; convertPercent.textContent = `${pct}%`;
+              convertStatus.textContent = 'Mengonversi ke MP4 (H.264)...';
+            }
+          });
+          await ffmpegInstance.load();
+        }
+
+        const inputName = 'input_video';
+        const outputName = 'output.mp4';
+        ffmpegInstance.FS('writeFile', inputName, await fetchFile(currentLocalFile));
+
+        await ffmpegInstance.run(
+          '-i', inputName,
+          '-c:v', 'libx264',
+          '-preset', 'ultrafast',
+          '-c:a', 'aac',
+          '-movflags', '+faststart',
+          outputName
+        );
+
+        const data = ffmpegInstance.FS('readFile', outputName);
+        const blob = new Blob([data.buffer], { type: 'video/mp4' });
+        if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = URL.createObjectURL(blob);
+
+        errorOverlay.classList.add('hidden');
+        convertProgressWrap.classList.add('hidden');
+        statusText.textContent = 'Konversi selesai';
+        videoPlayer.src = currentObjectUrl;
+        videoPlayer.load();
+        videoPlayer.play().catch(() => {});
+        showToast('Konversi berhasil!');
+      } catch (err) {
+        convertStatus.textContent = 'Gagal: ' + (err.message || err);
+        convertBtn.classList.remove('hidden');
+      }
+    });
+
+    // Inputs & Drag Drop
+    document.getElementById('fileInput').addEventListener('change', (e) => loadLocalFile(e.target.files[0]));
+    document.getElementById('fileInput2').addEventListener('change', (e) => loadLocalFile(e.target.files[0]));
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('ring-2', 'ring-purple-500');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('ring-2', 'ring-purple-500');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('ring-2', 'ring-purple-500');
+      if (e.dataTransfer.files.length) loadLocalFile(e.dataTransfer.files[0]);
+    });
+
+    // URL Modal
+    openUrlBtn.addEventListener('click', () => urlModal.classList.remove('hidden'));
+    cancelUrlBtn.addEventListener('click', () => urlModal.classList.add('hidden'));
+    loadUrlBtn.addEventListener('click', () => {
+      const url = urlInput.value.trim();
+      if (!url) return showToast('Masukkan URL video terlebih dahulu.');
+      loadRemoteUrl(url, titleInput.value.trim());
+      urlModal.classList.add('hidden');
+    });
+
+    // Sample Video
+    sampleBtn.addEventListener('click', () => {
+      loadRemoteUrl(
+        'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+        'Big Buck Bunny (Sampel)'
+      );
+    });
+
+    // Copy Share Link
+    shareBtn.addEventListener('click', () => {
+      if (!currentShareUrl) {
+        showToast('Gunakan "Buka URL" untuk membuat link share.');
+        return;
+      }
+      const share = new URL(window.location.href);
+      share.searchParams.set('video', currentShareUrl);
+      share.searchParams.set('title', videoTitle.textContent);
+      navigator.clipboard.writeText(share.toString()).then(() => {
+        showToast('Link share berhasil disalin!');
+      }).catch(() => {
+        prompt('Salin link ini:', share.toString());
+      });
+    });
+
+    // Auto-load from query string (?video=...&title=...)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('video')) {
+      loadRemoteUrl(params.get('video'), params.get('title') || '');
+    }
+  </script>
+</body>
+</html>
